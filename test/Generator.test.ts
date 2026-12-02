@@ -1,28 +1,56 @@
 import Generator from '../src';
 
-const pgProto = Object.getPrototypeOf(new Generator());
-const numbers = pgProto.getCharsByRanges(pgProto.numbersRanges).join('');
-const reNumbers = new RegExp(`[${numbers}]+`);
-const uppercase = pgProto.getCharsByRanges(pgProto.uppercaseRanges).join('');
-const reUppercase = new RegExp(`[${uppercase}]+`);
-const lowercase = pgProto.getCharsByRanges(pgProto.lowercaseRanges).join('');
-const reLowercase = new RegExp(`[${lowercase}]+`);
-const symbols = pgProto.getCharsByRanges(pgProto.symbolsRanges).join('');
-const reSymbols = new RegExp(`[${symbols}]+`);
-
 describe("Yet another password generator test", () => {
-  describe("Generate password by default", () => {
-    const pg = new Generator();
-    const password = pg.generate();
+  it("Discards values that would bias the character selection", () => {
+    const getRandomValues = jest.spyOn(globalThis.crypto, 'getRandomValues')
+      .mockImplementationOnce(array => {
+        (array as Uint32Array)[0] = 0xffffffff;
+        return array;
+      })
+      .mockImplementationOnce(array => {
+        (array as Uint32Array)[0] = 62;
+        return array;
+      });
 
-    it('Default length', () => expect(password.length).toBe(12 + 2));
-    it('Contains numbers', () => expect(password).toMatch(reNumbers));
-    it('Contains uppercase', () => expect(password).toMatch(reUppercase));
-    it('Contains lowercase', () => expect(password).toMatch(reLowercase));
-    it('Does not contains symbols', () => expect(password).not.toMatch(reSymbols));
-    it('Contains 3 groups', () => expect(password.split('-').length).toBe(3));
+    try {
+      expect(new Generator({ length: 1, group: 0, symbols: false }).generate()).toBe('0');
+      expect(getRandomValues).toHaveBeenCalledTimes(2);
+    } finally {
+      getRandomValues.mockRestore();
+    }
   });
-  describe("Generate password by usual options", () => {
+
+  it("Generates a grouped password by default", () => {
+    const pg = new Generator();
+
+    expect(pg.generate()).toMatch(/^[0-9A-Za-z!-.:-@\^-`{-~]{4}([!#$%&'*+,.:;=?@^_~-])[0-9A-Za-z!-.:-@\^-`{-~]{4}\1[0-9A-Za-z!-.:-@\^-`{-~]{4}$/);
+  });
+
+  it("Allows hyphen and dot in the password alphabet by default and inserts the chosen separator", () => {
+    const values = [12, 13, 12, 13, 2];
+    const getRandomValues = jest.spyOn(globalThis.crypto, 'getRandomValues')
+      .mockImplementation(array => {
+        (array as Uint32Array)[0] = values.shift()!;
+        return array;
+      });
+
+    try {
+      const pg = new Generator({
+        numbers: false,
+        uppercase: false,
+        lowercase: false,
+        length: 4,
+        group: 2,
+      });
+
+      expect(pg.generate()).toBe('-.$-.');
+      expect(getRandomValues).toHaveBeenCalledTimes(5);
+    } finally {
+      getRandomValues.mockRestore();
+    }
+  });
+
+  it("Generates an ungrouped password from the enabled character sets", () => {
     const pg = new Generator({
       numbers: true,
       uppercase: true,
@@ -31,13 +59,7 @@ describe("Yet another password generator test", () => {
       length: 10,
       group: 0,
     });
-    const password = pg.generate();
 
-    it('Length have custom value', () => expect(password.length).toBe(10));
-    it('Contains numbers', () => expect(password).toMatch(reNumbers));
-    it('Contains uppercase', () => expect(password).toMatch(reUppercase));
-    it('Contains lowercase', () => expect(password).toMatch(reLowercase));
-    it('Contains symbols', () => expect(password).toMatch(reSymbols));
-    it('Does not contains groups', () => expect(password.split('-').length).toBe(1));
+    expect(pg.generate()).toMatch(/^[0-9A-Za-z!-.:-@\^-`{-~]{10}$/);
   });
 });
